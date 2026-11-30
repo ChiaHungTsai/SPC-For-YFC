@@ -267,16 +267,33 @@ def load_and_preprocess_data(url):
 df = load_and_preprocess_data(GOOGLE_SHEET_CSV_URL)
 
 FIXED_DEFAULT_PRODUCTS = {
-    ("電解課", "原料IQC"): "NaCl",
+    ("電解課", "原料IQC"): "原鹽NaCl",
     ("電解課", "製程IPQC"): "NaOH(32%)",
     ("電解課", "成品FQC"): "鹽酸(32%)",
     ("電解課", "出貨OQC"): "鹽酸(32%)",
     ("矽碳課-矽膠", "原料IQC"): "24%水玻璃",
-    ("矽碳課-矽膠", "製程IPQC"): "SI-X 二次濃縮(305)",
+    ("矽碳課-矽膠", "製程IPQC"): "SI-X- 二次濃縮(305",
     ("矽碳課-矽膠", "成品FQC"): "SI-X",
     ("矽碳課-矽膠", "出貨OQC"): "SI-X",
     ("凡立水課", "成品FQC"): "YPE",
 }
+
+def _normalize_prod_key(s):
+    return re.sub(r"[\s\-]+", "", str(s).strip()).rstrip(")").lower()
+
+def resolve_default_product(preset_prod, avail_products):
+    if not preset_prod or not avail_products:
+        return None
+    if preset_prod in avail_products:
+        return preset_prod
+    norm_target = _normalize_prod_key(preset_prod)
+    for p in avail_products:
+        if _normalize_prod_key(p) == norm_target:
+            return p
+    for p in avail_products:
+        if norm_target and norm_target in _normalize_prod_key(p):
+            return p
+    return None
 
 def get_latest_inspection_label(target_df):
     if target_df is None or len(target_df) == 0:
@@ -362,13 +379,13 @@ def format_selected_years(years_list):
 # ==================== 狀態回呼與瞬間聯動邏輯 ====================
 def on_unit_change():
     st.session_state.pop("selected_stage", None)
-    st.session_state.pop("current_product", None)
+    st.session_state["current_product"] = "__AUTO_SELECT_PROD__"
     st.session_state["current_spec"] = "__AUTO_SELECT__"
     st.session_state.pop("current_param", None)
     st.session_state["current_years"] = "__AUTO_SELECT_YEARS__"
 
 def on_stage_change():
-    st.session_state.pop("current_product", None)
+    st.session_state["current_product"] = "__AUTO_SELECT_PROD__"
     st.session_state["current_spec"] = "__AUTO_SELECT__"
     st.session_state.pop("current_param", None)
     st.session_state["current_years"] = "__AUTO_SELECT_YEARS__"
@@ -498,10 +515,15 @@ spec_label_text = "樣品名稱" if is_fanlishui_special else "取樣點/規格"
 products_list = stage_df["樣品名稱"].dropna().unique().tolist() if len(stage_df) > 0 and "樣品名稱" in stage_df.columns else []
 products_list = sorted(products_list, key=natural_sort_key)
 
-if "current_product" not in st.session_state or st.session_state["current_product"] not in products_list:
+if (
+    "current_product" not in st.session_state
+    or st.session_state["current_product"] == "__AUTO_SELECT_PROD__"
+    or st.session_state["current_product"] not in products_list
+):
     preset_prod = FIXED_DEFAULT_PRODUCTS.get((selected_unit, selected_stage_label))
-    if preset_prod and preset_prod in products_list:
-        st.session_state["current_product"] = preset_prod
+    matched_prod = resolve_default_product(preset_prod, products_list)
+    if matched_prod:
+        st.session_state["current_product"] = matched_prod
     else:
         st.session_state["current_product"] = products_list[0] if products_list else ""
 
